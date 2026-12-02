@@ -156,7 +156,30 @@
 [%# Bug Table                                                                #%]
 [%############################################################################%]
 
-[% tableheader %]
+[%# Work out everything that depends only on the column once, not per bug. %]
+[% tableheader %][% column_infos = [];
+   FOREACH column = displaycolumns;
+     column_type = bug_fields.$column.type;
+     column_wraps = abbrev.$column.wrap
+       OR column_type == constants.FIELD_TYPE_FREETEXT
+       OR column_type == constants.FIELD_TYPE_TEXTAREA;
+     column_class = BLOCK %]bz_[% column FILTER css_class_quote %]_column
+       [%~ ' nowrap' UNLESS column_wraps %][% END;
+     column_infos.push({
+       name       => column,
+       abbrev     => abbrev.$column,
+       class      => column_class,
+       is_time    => column == 'actual_time' || column == 'remaining_time'
+                     || column == 'estimated_time',
+       realname   => column.search('_realname$'),
+       login      => column.remove('_realname$'),
+       is_desc    => column == 'short_desc' || column == 'short_short_desc',
+       is_bug_id  => column_type == constants.FIELD_TYPE_BUG_ID,
+       is_text    => column_type == constants.FIELD_TYPE_TEXTAREA,
+       is_url     => column == 'bug_file_loc',
+     });
+   END;
+%]
 
 [% FOREACH bug = bugs %]
   [% count = loop.count() %]
@@ -181,37 +204,32 @@
       <span class="bz_default_hidden">[%+ '[SEC]' IF bug.secure_mode %]</span>
     </td>
 
-    [% FOREACH column = displaycolumns %]
-    [% col_abbrev = abbrev.$column %]
-    <td class="bz_[% column FILTER css_class_quote %]_column
-      [%~ ' nowrap' UNLESS col_abbrev.wrap
-        OR bug_fields.$column.type == constants.FIELD_TYPE_FREETEXT
-        OR  bug_fields.$column.type == constants.FIELD_TYPE_TEXTAREA %]">
+    [% FOREACH col_info = column_infos %]
+    [% column = col_info.name; col_abbrev = col_info.abbrev %]
+    <td class="[% col_info.class FILTER none %]">
       [% IF col_abbrev.maxlength %]
         <span title="[%- display_value(column, bug.$column) FILTER html %]">
       [% END %]
       [% IF col_abbrev.format_value %]
         [%- bug.$column FILTER format(col_abbrev.format_value) FILTER html -%]
-      [% ELSIF column == 'actual_time' ||
-               column == 'remaining_time' ||
-               column == 'estimated_time' %]
+      [% ELSIF col_info.is_time %]
         [% PROCESS formattimeunit time_unit=bug.$column %] 
       [%# Display the login name of the user if their real name is empty. %]
-      [% ELSIF column.search('_realname$') && bug.$column == '' %]
-        [% SET login_column = column.remove('_realname$') %]
+      [% ELSIF col_info.realname && bug.$column == '' %]
+        [% SET login_column = col_info.login %]
         [% bug.${login_column}.truncate(col_abbrev.maxlength,
                                         col_abbrev.ellipsis) FILTER html %]
-      [% ELSIF column == 'short_desc' || column == "short_short_desc" %]
+      [% ELSIF col_info.is_desc %]
         <a href="show_bug.cgi?id=[% bug.bug_id FILTER html %]">
           [%- bug.$column.truncate(col_abbrev.maxlength, col_abbrev.ellipsis) FILTER html -%]
         </a>
-      [% ELSIF bug_fields.$column.type == constants.FIELD_TYPE_BUG_ID %]
+      [% ELSIF col_info.is_bug_id %]
         <a href="show_bug.cgi?id=[% bug.$column FILTER html %]">
           [%- bug.$column.truncate(col_abbrev.maxlength, col_abbrev.ellipsis) FILTER html -%]
         </a>
-      [% ELSIF bug_fields.$column.type == constants.FIELD_TYPE_TEXTAREA %]
+      [% ELSIF col_info.is_text %]
         [%- bug.$column.truncate(256, '...') FILTER html -%]
-      [% ELSIF column == 'bug_file_loc' && is_safe_url(bug.bug_file_loc) %]
+      [% ELSIF col_info.is_url && is_safe_url(bug.bug_file_loc) %]
         <a href="[% bug.bug_file_loc FILTER html %]" target="_blank"
            rel="noreferrer" title="[% bug.bug_file_loc FILTER html %]">
           [%- display_value(column, bug.$column).truncate(col_abbrev.maxlength, col_abbrev.ellipsis) FILTER html -%]
